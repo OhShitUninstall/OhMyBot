@@ -21,4 +21,6 @@
   <Project Path="OhMyBot.QQBot/OhMyBot.QQBot.csproj" />
   <Project Path="OhMyBot.TelegramGateway/OhMyBot.TelegramGateway.csproj" />
   <Project Path="OhMyBot.Tests/OhMyBot.Tests.csproj" />
+  <Project Path="Osu.QQBot.Tests/Osu.QQBot.Tests.csproj" />
+  <Project Path="Osu.QQBot/Osu.QQBot.csproj" />
 </Solution>

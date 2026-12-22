@@ -1,4 +1,60 @@
-# OhMyBot
+# Osu.QQBot
+
+本服的 QQ 官方机器人。独立入口 [Osu.QQBot](Osu.QQBot/) 直接引用 [OhMyBot.QQBot](OhMyBot.QQBot/) 协议库。业务逻辑只访问本服 API，无需启动上游 Core、网关、插件、PostgreSQL 或 RabbitMQ。
+
+## 玩家命令
+
+私聊发送命令，或在群里 @ 机器人并发送命令。群内查询的结果会回复到该群。请仅通过私聊绑定账号。
+
+| 命令 | 中文别名 | 用途 |
+| --- | --- | --- |
+| `/bind <一次性码>` | `/绑定` | 仅私聊。使用官网生成的完整命令关联 QQ 身份与本服账号 |
+| `/me` | `/我的资料` | 我的资料或申请状态 |
+| `/r` | `/最近` | 本人最近一局已验真的成绩，包含 Fail |
+| `/pr` | `/最近通关` | 本人最近一次通关，可包含未刷新最佳的成绩 |
+| `/info [UID]` | `/资料` | 本服公开资料、排名和游玩统计 |
+| `/bp [UID]` | `/最佳` | 默认成绩分区的前 5 条最佳成绩 |
+| `/most [UID]` | `/常玩` | 最常玩的前 5 张谱面与次数 |
+| `/help`、`/ping` | `/帮助` | 查看用法、检查机器人是否响应 |
+
+方括号表示可选参数。UID 是本服玩家编号，省略时使用已绑定账号。例如 `/bp 123`。成绩时间以 UTC+8 显示，查询结果顺序和统计分区以服务端为准。
+
+官网使用 osu! OAuth 授权并提交内测申请后，点击「生成绑定命令」。已注册的玩家可以从账号设置进入。私聊发送整条命令，机器人会告知审核状态。回到申请页刷新，在网页上完成注册。不要发送密码、登录票据或注册凭证。绑定码过期或泄露时在官网重新生成。
+
+## 启动
+
+使用 .NET 11 SDK。在进程环境中提供以下设置。敏感值从部署环境注入，禁止写入仓库、命令行或日志。
+
+| 环境变量 | 配置 |
+| --- | --- |
+| `OSU_SERVER_URL` | 提供游戏 API 的 HTTPS 根地址，例如 `https://api.example.org/`。本机回环调试可用 HTTP |
+| `QQOfficial__AppId` | QQ 官方应用的数字 AppID，与服务端 `QQBot:AppId` 一致 |
+| `QQOfficial__AppSecret` | QQ 官方应用密钥，仅保存在机器人端 |
+| `QQBot__AccessToken` | 与服务端 Accounts 共享的独立高熵服务令牌，32 至 256 位可见 ASCII 字符 |
+| `QQOfficial__Transport` | 默认 `WebSocket`。选择 `Webhook` 时需另配回调地址 |
+
+```sh
+dotnet run --project Osu.QQBot
+```
+
+在 QQ 开放平台启用单聊与群聊 @ 机器人事件。WebSocket 模式只建立出站连接。Webhook 模式使用 `ASPNETCORE_URLS` 指定监听地址，通过 HTTPS 反向代理将原始请求体和签名头转发到 `POST /qq/webhook`。健康检查为 `GET /healthz`。验签成功并受理后才确认投递。进程内按会话保序、限量去重，队列满时返回 503。发送响应超时不会自动重发。
+
+本服需提供公开资料、常玩谱面和受保护的 QQ 绑定、本人资料及最近成绩接口。自动审批由服务端管理。机器人只在访问受保护接口时发送服务令牌，禁止为该令牌配置默认 HTTP 请求头。请使用独立的 QQ 应用与服务令牌，不要将运营中的其他机器人接入同一事件流。
+
+## 本地验证
+
+仅设置 `OSU_SERVER_URL` 就可尝试公开查询。此入口不加载 QQ 凭据、不连接 QQ，也不能代替其他人进行绑定或查询私人记录。
+
+```sh
+dotnet run --project Osu.QQBot -- --query "/info 123"
+dotnet test Osu.QQBot.Tests --filter "FullyQualifiedName~CommandTests|FullyQualifiedName~MessagingTests"
+```
+
+---
+
+# 上游 OhMyBot
+
+以下是保留的上游通用宿主说明，独立 osu 机器人请按上面的步骤启动。
 
 .NET 10 多平台机器人核心、宿主与 Gateway。
 

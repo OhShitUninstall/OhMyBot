@@ -1,0 +1,139 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging.Abstractions;
+using OhMyBot.QQBot;
+using Osu.QQBot.Commands;
+using Osu.QQBot.Game;
+using Osu.QQBot.Messaging;
+
+namespace Osu.QQBot.Tests;
+
+[TestClass]
+public sealed class MessagingTests
+{
+    private const string AppId = "123";
+    private const string FixtureSecret = "local-test-fixture";
+    private const string C2C = "C2C_MESSAGE_CREATE";
+    private const string Group = "GROUP_AT_MESSAGE_CREATE";
+
+    private static QQBotEvent Message(string type, string id = "source", string content = "/ping") =>
+        QQBotEvent.Parse(JsonSerializer.Serialize(new
+        {
+            op = 0, t = type, d = new
+            {
+                id, content, author = new { user_openid = "sender", member_openid = "member", id = "other" }, group_openid = "room"
+            }
+        }));
+
+    [TestMethod]
+    public void SkipsUnsupportedMessagesAndMalformedEvents()
+    {
+        Assert.IsNull(IncomingCommand.From(Message("GROUP_MESSAGE_CREATE")));
+        Assert.IsNull(IncomingCommand.From(Message(C2C, content: "hello")));
+        Assert.IsNull(IncomingCommand.From(QQBotEvent.Parse("""{"op":0,"t":"C2C_MESSAGE_CREATE","d":{"author":true}}""")));
+        Assert.IsNull(IncomingCommand.From(QQBotEvent.Parse("""{"op":0,"t":"C2C_MESSAGE_CREATE","d":{"id":"m","author":{"id":"1"},"content":"/me"}}""")));
+        Assert.IsNull(IncomingCommand.From(QQBotEvent.Parse("""{"op":0,"t":"C2C_MESSAGE_CREATE","d":{"id":"m","author":{"bot":true,"user_openid":"a"},"content":"/me"}}""")));
+        Assert.AreEqual("member", IncomingCommand.From(Message(Group))?.Sender);
+    }
+
+    [TestMethod]
+    public void FullInboxDoesNotMarkRejectedEventsSeen()
+    {
+        var inbox = new CommandInbox(TimeProvider.System);
+        var index = 0;
+        while (index < 1000 && inbox.Accept(Message(C2C, index.ToString()))) index++;
+        Assert.IsTrue(index is > 0 and < 1000);
+        Assert.IsTrue(inbox.Accept(Message(C2C, "0")));
+        var reader = inbox.Readers.Single(r => r.TryPeek(out _));
+        Assert.IsTrue(reader.TryRead(out var first));
+        Assert.AreEqual("0", first.MessageId);
+        Assert.IsTrue(inbox.Accept(Message(C2C, index.ToString())));
+        IncomingCommand? last = null;
+        while (reader.TryRead(out var next)) last = next;
+        Assert.AreEqual(index.ToString(), last?.MessageId);
+    }
+
+    [TestMethod]
+    public async Task WebhookAuthenticatesRawBodyBeforeEnqueuing()
+    {
+        var inbox = new CommandInbox(TimeProvider.System);
+        var receiver = new QQBotWebhookProcessor(AppId, FixtureSecret);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(Message(C2C), QQBotJson.Options);
+        var time = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
+        var signature = new QQBotSignature(FixtureSecret).Sign(time, bytes);
+        async Task<int?> PostAsync(byte[] body, bool signed)
+        {
+            var request = new DefaultHttpContext().Request;
+            request.Body = new MemoryStream(body);
+            request.Headers["X-Bot-Appid"] = AppId;
+            if (signed)
+            {
+                request.Headers["X-Signature-Timestamp"] = time;
+                request.Headers["X-Signature-Ed25519"] = signature;
+            }
+
+            var result = await WebhookReceiver.ReceiveAsync(request, receiver, inbox, CancellationToken.None);
+            return ((IStatusCodeHttpResult)result).StatusCode;
+        }
+
+        Assert.AreEqual(401, await PostAsync(bytes, false));
+        Assert.AreEqual(401, await PostAsync([.. bytes, (byte)' '], true));
+        Assert.IsFalse(inbox.Readers.Any(r => r.TryPeek(out _)));
+        Assert.AreEqual(200, await PostAsync(bytes, true));
+        Assert.AreEqual(200, await PostAsync(bytes, true));
+        var queue = inbox.Readers.Single(r => r.TryRead(out _));
+        Assert.IsFalse(queue.TryRead(out _));
+    }
+
+    [TestMethod]
+    [DataRow(C2C, "/v2/users/sender/messages")]
+    [DataRow(Group, "/v2/groups/room/messages")]
+    public async Task PassiveRepliesUseOriginalMessageAndDoNotRetryAmbiguousFailures(string kind, string path)
+    {
+        using var transport = new ReplyTransport();
+        using var http = new HttpClient(transport);
+        using var qq = new QQBotClient(http, new QQBotClientOptions { AppId = AppId, AppSecret = FixtureSecret });
+        var inbox = new CommandInbox(TimeProvider.System);
+        var handler = new CommandHandler(new GameClient(http, AppId, ""), NullLogger<CommandHandler>.Instance);
+        using var worker = new ReplyWorker(inbox, handler, qq, NullLogger<ReplyWorker>.Instance);
+        Assert.IsTrue(inbox.Accept(Message(kind)));
+        Assert.IsTrue(inbox.Accept(Message(kind)));
+        Assert.IsTrue(inbox.Accept(Message(kind, "second")));
+        await worker.StartAsync(CancellationToken.None);
+        await transport.Second.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await worker.StopAsync(CancellationToken.None);
+        Assert.HasCount(2, transport.Requests);
+        Assert.AreEqual(path, transport.Requests[0].Path);
+        var body = transport.Requests[0].Body;
+        Assert.AreEqual("source", body.GetProperty("msg_id").GetString());
+        Assert.AreEqual("Pong!", body.GetProperty("content").GetString());
+        Assert.AreEqual(1, body.GetProperty("msg_seq").GetInt32());
+        Assert.AreEqual("second", transport.Requests[1].Body.GetProperty("msg_id").GetString());
+    }
+
+    private sealed class ReplyTransport : HttpMessageHandler
+    {
+        public List<(string Path, JsonElement Body)> Requests { get; } = [];
+        public TaskCompletionSource Second { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path == "/app/getAppAccessToken")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"access_token":"example","expires_in":7200}""", Encoding.UTF8, "application/json")
+                };
+            }
+
+            var body = await request.Content!.ReadAsStringAsync(token);
+            Requests.Add((path, JsonSerializer.Deserialize<JsonElement>(body)));
+            if (Requests.Count == 1) throw new HttpRequestException("Unknown delivery outcome");
+            Second.TrySetResult();
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"id":"sent"}""") };
+        }
+    }
+}

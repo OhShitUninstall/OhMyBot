@@ -34,3 +34,6 @@ OhMyBot.slnx.DotSettings.user
 !/OhMyBot.QQGateway/docker/napcat-config/
 /OhMyBot.QQGateway/docker/napcat-config/*
 !/OhMyBot.QQGateway/docker/napcat-config/onebot11.json
+
+/Osu.QQBot/appsettings*.json
+.env
