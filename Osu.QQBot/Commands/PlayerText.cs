@@ -10,11 +10,14 @@ internal static class PlayerText
     private const int MaxLabelLength = 64;
     private static readonly TimeSpan DisplayOffset = TimeSpan.FromHours(8);
 
+    public static string WithName(string? nickname, string text) =>
+        string.IsNullOrWhiteSpace(nickname) ? text : $"{Label(nickname)} · {text}";
+
     public static string Profile(PlayerProfile profile)
     {
         var player = profile.User;
         var country = string.IsNullOrWhiteSpace(player.CountryCode) ? "" : $" · {Label(player.CountryCode)}";
-        var name = $"{Label(player.Nickname)} · UID {player.Id}{country}";
+        var name = $"{Label(player.Nickname)}{country}";
         if (player.Statistics is not { } stats) return $"{name}\n暂无成绩统计。";
         var accuracy = stats.Accuracy is { } value ? FormattableString.Invariant($"{value:F2}%") : "—";
         var time = TimeSpan.FromSeconds(stats.PlayTimeSeconds);
@@ -31,7 +34,7 @@ internal static class PlayerText
 
     public static string Best(PlayerProfile profile)
     {
-        var builder = new StringBuilder($"{Label(profile.User.Nickname)} · 最佳成绩");
+        var builder = new StringBuilder(WithName(profile.User.Nickname, "最佳成绩"));
         if (profile.BestScores.Items.Length == 0) return builder.Append("\n暂无最佳成绩。").ToString();
         var index = 0;
         foreach (var play in profile.BestScores.Items.Take(MaxItems))
@@ -42,10 +45,10 @@ internal static class PlayerText
         return builder.ToString();
     }
 
-    public static string Most(int userId, MostPlayed page)
+    public static string Most(MostPlayed page)
     {
-        if (page.Items.Length == 0) return $"UID {userId} 暂无常玩谱面。";
-        var builder = new StringBuilder($"UID {userId} · 常玩谱面（共 {page.Total} 张）");
+        if (page.Items.Length == 0) return WithName(page.Nickname, "暂无常玩谱面。");
+        var builder = new StringBuilder(WithName(page.Nickname, $"常玩谱面（共 {page.Total} 张）"));
         var index = 0;
         foreach (var map in page.Items.Take(MaxItems))
         {
@@ -58,10 +61,13 @@ internal static class PlayerText
     public static string Recent(LinkedPlayer player, bool passedOnly)
     {
         var title = passedOnly ? "最近通关" : "最近成绩";
-        if (player.Score is not { } play) return passedOnly ? "暂无通关成绩。" : "暂无最近成绩。";
+        if (player.Score is not { } play)
+        {
+            return WithName(player.Nickname, passedOnly ? "暂无通关成绩。" : "暂无最近成绩。");
+        }
         if (play.Passed is null || (passedOnly && play.Passed != true)) throw new InvalidDataException("Inconsistent recent score.");
         return FormattableString.Invariant($"""
-            {title} · UID {player.UserId}
+            {WithName(player.Nickname, title)}
             {Map(play.BeatmapId, play.Artist, play.Title, play.Difficulty)}
             {Result(play)}
             得分 {play.Score:N0}

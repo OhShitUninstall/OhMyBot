@@ -57,6 +57,9 @@ public sealed class CommandTests
             return Json(Profile);
         });
         var text = await RunAsync(command, api);
+        Assert.Contains("Example", text!);
+        Assert.DoesNotContain("UID", text!);
+        Assert.DoesNotContain("42", text!);
         Assert.Contains(first, text!);
         Assert.Contains(second, text!);
         Assert.AreEqual(1, api.Calls);
@@ -68,9 +71,13 @@ public sealed class CommandTests
         using var api = new Api((request, _) =>
         {
             Assert.AreEqual("/api/v3/users/42/most-played", request.RequestUri!.PathAndQuery);
-            return Json("""{"total":1,"items":[{"beatmapId":19,"playCount":3000000000}]}""");
+            return Json("""{"nickname":"Example","total":1,"items":[{"beatmapId":19,"playCount":3000000000}]}""");
         });
-        Assert.Contains("BID 19 · 3000000000 次", (await RunAsync("/常玩 42", api))!);
+        var text = await RunAsync("/常玩 42", api);
+        Assert.Contains("BID 19 · 3000000000 次", text!);
+        Assert.Contains("Example", text!);
+        Assert.DoesNotContain("42", text!);
+        Assert.AreEqual(1, api.Calls);
     }
 
     [TestMethod]
@@ -107,9 +114,11 @@ public sealed class CommandTests
             Assert.AreEqual("123", value.GetProperty("appId").GetString());
             Assert.AreEqual("sender", value.GetProperty("openId").GetString());
             Assert.AreEqual(Code, value.GetProperty("code").GetString());
-            return Json(JsonSerializer.Serialize(new { userId = 42, status }));
+            return Json(JsonSerializer.Serialize(new { userId = 42, nickname = "绑定玩家", status }));
         });
         var text = await RunAsync("/bind " + Code, api);
+        Assert.Contains("绑定玩家", text!);
+        Assert.DoesNotContain("42", text!);
         Assert.Contains(expected, text!);
         Assert.DoesNotContain(Code, text!);
     }
@@ -148,7 +157,7 @@ public sealed class CommandTests
             Assert.AreEqual("sender", json.RootElement.GetProperty("openId").GetString());
             return Json(JsonSerializer.Serialize(new
             {
-                userId = 42, status = "registered",
+                userId = 42, nickname = "成绩玩家", status = "registered",
                 score = new
                 {
                     beatmapId = 4, rank = passedOnly ? "A" : "F", passed = passedOnly, score = 32, pp = 11, accuracy = 72.2,
@@ -157,10 +166,39 @@ public sealed class CommandTests
             }));
         });
         var text = await RunAsync(command, api, true);
+        Assert.Contains("成绩玩家", text!);
+        Assert.DoesNotContain("42", text!);
+        Assert.AreEqual(1, api.Calls);
         Assert.Contains(passedOnly ? "11.00 pp" : "Fail", text!);
         Assert.Contains("2026-01-02 02:00:00", text!);
         Assert.Contains("2 / 0 / 0 / 1", text!);
         if (!passedOnly) Assert.DoesNotContain(" pp", text!);
+    }
+
+    [TestMethod]
+    [DataRow("/me", """{"userId":42,"nickname":"Player","status":"waiting"}""")]
+    [DataRow("/pr", """{"userId":42,"nickname":"Player","status":"registered","score":null}""")]
+    [DataRow("/most 42", """{"nickname":"Player","total":0,"items":[]}""")]
+    public async Task StatusAndEmptyResultsUseNickname(string command, string response)
+    {
+        using var api = new Api((_, _) => Json(response));
+        var text = await RunAsync(command, api);
+        Assert.Contains("Player", text!);
+        Assert.DoesNotContain("42", text!);
+        Assert.DoesNotContain("UID", text!);
+    }
+
+    [TestMethod]
+    [DataRow("/me", """{"userId":42,"status":"approved"}""")]
+    [DataRow("/r", """{"userId":42,"status":"registered","score":null}""")]
+    [DataRow("/most 42", """{"total":0,"items":[]}""")]
+    public async Task MissingNicknameNeverFallsBackToNumericIdentity(string command, string response)
+    {
+        using var api = new Api((_, _) => Json(response));
+        var text = await RunAsync(command, api);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(text));
+        Assert.DoesNotContain("42", text);
+        Assert.DoesNotContain("UID", text);
     }
 
     [TestMethod]

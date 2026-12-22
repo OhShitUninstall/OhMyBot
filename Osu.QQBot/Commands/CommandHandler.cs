@@ -15,10 +15,10 @@ internal sealed class CommandHandler(GameClient game, ILogger<CommandHandler> lo
         /me 我的资料
         /r 最近成绩（含 Fail）
         /pr 最近通关
-        /info [UID] 玩家资料
-        /bp [UID] 最佳成绩
-        /most [UID] 常玩谱面
-        省略 UID 时查询自己的绑定账号。
+        /info [玩家编号] 玩家资料
+        /bp [玩家编号] 最佳成绩
+        /most [玩家编号] 常玩谱面
+        省略编号时查询自己的绑定账号。
         /bind 仅限私聊，从官网获取绑定命令
         /ping 检查机器人连接
         """;
@@ -48,21 +48,21 @@ internal sealed class CommandHandler(GameClient game, ILogger<CommandHandler> lo
                     }
 
                     var bound = await game.BindAsync(command.Sender, argument, token);
-                    return $"绑定成功 · UID {bound.UserId}\n{Status(bound.Status)}";
+                    return PlayerText.WithName(bound.Nickname, $"绑定成功\n{Status(bound.Status)}");
                 case "me":
                 case "r":
                 case "pr":
-                    if (argument is not null) return $"/{name} 仅查询本人的绑定账号，无需提供 UID。";
+                    if (argument is not null) return $"/{name} 仅查询本人的绑定账号，无需提供编号。";
                     if (name == "me")
                     {
                         var player = await game.MeAsync(command.Sender, token);
                         return player.Status == "registered"
                             ? PlayerText.Profile(await game.ProfileAsync(player.UserId, token))
-                            : $"UID {player.UserId}\n{Status(player.Status)}";
+                            : Status(player);
                     }
 
                     var recent = await game.RecentAsync(command.Sender, name == "pr", token);
-                    return recent.Status == "registered" ? PlayerText.Recent(recent, name == "pr") : Status(recent.Status);
+                    return recent.Status == "registered" ? PlayerText.Recent(recent, name == "pr") : Status(recent);
                 case "info":
                 case "bp":
                 case "most":
@@ -70,15 +70,15 @@ internal sealed class CommandHandler(GameClient game, ILogger<CommandHandler> lo
                     if (argument is null)
                     {
                         var self = await game.MeAsync(command.Sender, token);
-                        if (self.Status != "registered") return Status(self.Status);
+                        if (self.Status != "registered") return Status(self);
                         userId = self.UserId;
                     }
                     else if (!int.TryParse(argument, NumberStyles.None, CultureInfo.InvariantCulture, out userId) || userId <= 0)
                     {
-                        return $"请使用 /{name} <本服数字 UID>，例如 /{name} 123。";
+                        return $"请使用 /{name} <本服玩家编号>，编号只包含数字。";
                     }
 
-                    if (name == "most") return PlayerText.Most(userId, await game.MostAsync(userId, token));
+                    if (name == "most") return PlayerText.Most(await game.MostAsync(userId, token));
                     var profile = await game.ProfileAsync(userId, token);
                     return name == "bp" ? PlayerText.Best(profile) : PlayerText.Profile(profile);
                 default:
@@ -93,7 +93,7 @@ internal sealed class CommandHandler(GameClient game, ILogger<CommandHandler> lo
                 "qq_not_bound" => BindHint,
                 "qq_already_bound" => "该 QQ 或本服账号已有绑定，请使用 /me 核对。",
                 "not_allowed" => "当前账号无法执行此操作。",
-                "player_not_found" => "未找到可查看的本服玩家，请核对 UID。",
+                "player_not_found" => "未找到可查看的本服玩家，请核对玩家编号。",
                 "rate_limited" => "请求过于频繁，请稍后再试。",
                 "qq_not_configured" or "unauthorized" => "机器人暂时无法访问绑定服务，请联系管理员。",
                 _ => QueryFailure
@@ -109,6 +109,8 @@ internal sealed class CommandHandler(GameClient game, ILogger<CommandHandler> lo
             return name == "bind" ? "暂时无法确认绑定结果，请先用 /me 核对。" : QueryFailure;
         }
     }
+
+    private static string Status(LinkedPlayer player) => PlayerText.WithName(player.Nickname, Status(player.Status));
 
     private static string Status(string status) => status switch
     {
