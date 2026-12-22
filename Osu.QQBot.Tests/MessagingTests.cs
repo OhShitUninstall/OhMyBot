@@ -58,15 +58,20 @@ public sealed class MessagingTests
     }
 
     [TestMethod]
-    public async Task UnmentionedGroupCommandsCannotBindAnAccount()
+    [DataRow(Group, GroupMention)]
+    [DataRow(GroupMention, Group)]
+    public void GroupBindUsesMemberIdentityAndDeduplicatesBothDeliveryTypes(string first, string second)
     {
-        var command = IncomingCommand.From(Message(Group, content: "/bind 0123456789abcdef0123456789abcdef"));
-        Assert.IsNotNull(command);
-        using var http = new HttpClient();
-        var handler = new CommandHandler(new GameClient(http, AppId, ""), NullLogger<CommandHandler>.Instance);
-        var reply = (await handler.ExecuteAsync(command, CancellationToken.None))?.ToString();
-        Assert.Contains("私聊", reply!);
-        Assert.DoesNotContain("0123456789abcdef", reply!);
+        const string content = "/bind 0123456789abcdef0123456789abcdef";
+        var inbox = new CommandInbox(TimeProvider.System);
+        Assert.IsTrue(inbox.Accept(Message(first, content: content)));
+        Assert.IsTrue(inbox.Accept(Message(second, content: content)));
+        var reader = inbox.Readers.Single(r => r.TryPeek(out _));
+        Assert.IsTrue(reader.TryRead(out var command));
+        Assert.AreEqual("member", command.Sender);
+        Assert.AreEqual("room", command.Group);
+        Assert.AreEqual(content, command.Text);
+        Assert.IsFalse(inbox.Readers.Any(r => r.TryPeek(out _)));
     }
 
     [TestMethod]

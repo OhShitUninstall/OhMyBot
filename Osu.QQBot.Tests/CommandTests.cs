@@ -87,9 +87,10 @@ public sealed class CommandTests
     [DataRow("/bp -1")]
     [DataRow("/most 0")]
     [DataRow("/info 3/../4")]
-    [DataRow("/bind " + Code)]
-    [DataRow("/绑定 " + Code)]
-    public async Task RejectsTargetOverridesAndGroupBindingBeforeApiCall(string input)
+    [DataRow("/bind " + Code + " extra")]
+    [DataRow("/绑定 invalid")]
+    [DataRow("/bind")]
+    public async Task RejectsTargetOverridesAndInvalidGroupCodesBeforeApiCall(string input)
     {
         using var api = new Api((_, _) => throw new AssertFailedException());
         var text = await RunAsync(input, api, true);
@@ -121,6 +122,42 @@ public sealed class CommandTests
         Assert.DoesNotContain("42", text!);
         Assert.Contains(expected, text!);
         Assert.DoesNotContain(Code, text!);
+    }
+
+    [TestMethod]
+    [DataRow("/bind", "approved")]
+    [DataRow("/绑定", "waiting")]
+    [DataRow("/bind", "registered")]
+    public async Task GroupBindingUsesTheSenderAndKeepsAccountDetailsPrivate(string command, string status)
+    {
+        using var api = new Api((request, body) =>
+        {
+            Assert.AreEqual(HttpMethod.Post, request.Method);
+            Assert.AreEqual("/api/v3/auth/qq/bind", request.RequestUri!.PathAndQuery);
+            Assert.AreEqual(Token, request.Headers.GetValues("X-QQ-Bot-Token").Single());
+            using var json = JsonDocument.Parse(body!);
+            var value = json.RootElement;
+            Assert.AreEqual("123", value.GetProperty("appId").GetString());
+            Assert.AreEqual("sender", value.GetProperty("openId").GetString());
+            Assert.AreEqual(Code, value.GetProperty("code").GetString());
+            Assert.AreEqual(3, value.EnumerateObject().Count());
+            return Json(JsonSerializer.Serialize(new { userId = 42, nickname = "PrivateName", status }));
+        });
+        var reply = await RunAsync(command + " " + Code, api, true);
+        Assert.AreEqual(1, api.Calls);
+        Assert.AreEqual("绑定成功\n请回官网查看账号状态，或私聊发送 /me。", reply);
+    }
+
+    [TestMethod]
+    [DataRow(400, "invalid_qq_code")]
+    [DataRow(409, "qq_already_bound")]
+    public async Task GroupBindingNeverEchoesTheCodeOrServerErrorDetails(int status, string reason)
+    {
+        using var api = new Api((_, _) => Json(JsonSerializer.Serialize(new { code = reason, message = Code }), (HttpStatusCode)status));
+        var reply = await RunAsync("/bind " + Code, api, true);
+        Assert.AreEqual(1, api.Calls);
+        Assert.DoesNotContain(Code, reply!);
+        Assert.Contains("重新生成", reply!);
     }
 
     [TestMethod]
