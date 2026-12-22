@@ -161,7 +161,9 @@ public sealed class CommandTests
                 score = new
                 {
                     beatmapId = 4, rank = passedOnly ? "A" : "F", passed = passedOnly, score = 32, pp = 11, accuracy = 72.2,
-                    maxCombo = 2, mods = Array.Empty<object>(), playedAtUtc = "2026-01-01T18:00:00Z", great = 2, miss = 1
+                    maxCombo = 2, mods = Array.Empty<object>(), playedAtUtc = "2026-01-01T18:00:00Z",
+                    title = "Song", difficulty = "Extra", starRating = 5.613, ar = 9, cs = 4, hp = 3, od = 8,
+                    great = 527, ok = 77, meh = 7, miss = 12
                 }
             }));
         });
@@ -171,8 +173,36 @@ public sealed class CommandTests
         Assert.AreEqual(1, api.Calls);
         Assert.Contains(passedOnly ? "11.00 pp" : "Fail", text!);
         Assert.Contains("2026-01-02 02:00:00", text!);
-        Assert.Contains("2 / 0 / 0 / 1", text!);
+        Assert.Contains("Song [Extra]\n★ 5.61 AR 9 CS 4 HP 3 OD 8\n", text!);
+        Assert.Contains("300 / 100 / 50 / Miss\n527 / 77 / 7 / 12\n", text!);
         if (!passedOnly) Assert.DoesNotContain(" pp", text!);
+    }
+
+    [TestMethod]
+    [DataRow("{}", "Song")]
+    [DataRow("""{"starRating":6,"ar":0,"cs":4.25,"hp":2.5,"od":9}""", "Song\n★ 6.00 AR 0 CS 4.25 HP 2.5 OD 9")]
+    [DataRow("""{"ar":9.5,"hp":0}""", "Song\n★ — AR 9.5 CS — HP 0 OD —")]
+    public void DifficultyAndJudgementsKeepLineBreaksInEveryReplyFormat(string attributes, string expectedMap)
+    {
+        var play = JsonSerializer.Deserialize<Play>(attributes, JsonSerializerOptions.Web)! with
+        {
+            BeatmapId = 17, Passed = true, Title = "Song", Mods = [], Rank = "A", Great = 527, Ok = 77, Meh = 7, Miss = 12
+        };
+        var card = PlayerText.Recent(new LinkedPlayer(42, "registered", play, "Player"), false);
+        const string counts = "300 / 100 / 50 / Miss\n527 / 77 / 7 / 12";
+        Assert.AreEqual(expectedMap, card.Rows[0]);
+        Assert.Contains(counts, card.Rows);
+        var text = NativeCard.Text(card, "m").Content!;
+        Assert.Contains(expectedMap + "\n", text);
+        Assert.Contains(counts, text);
+        var md = NativeCard.Markdown(card, "m", true, true);
+        Assert.Contains(expectedMap.Replace("\n", "  \n") + "\n\n", md.Markdown!.Content!);
+        Assert.Contains(counts.Replace("\n", "  \n"), md.Markdown.Content!);
+        Assert.AreEqual("https://osu.ppy.sh/beatmaps/17", md.Keyboard!.Content!.Rows[0].Buttons[0].Action!.Data);
+        var list = NativeCard.Ark(card, "m", true).Ark!.Value.GetProperty("kv")[2].GetProperty("obj");
+        var rows = list.EnumerateArray().Select(item => item.GetProperty("obj_kv")[0].GetProperty("value").GetString()).ToArray();
+        Assert.AreEqual(expectedMap, rows[1]);
+        Assert.Contains(counts, rows);
     }
 
     [TestMethod]

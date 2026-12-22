@@ -73,11 +73,24 @@ internal static class PlayerText
 
         if (play.Passed is null || (passedOnly && play.Passed != true)) throw new InvalidDataException("Inconsistent recent score.");
         return new(title,
-            Map(play.BeatmapId, play.Artist, play.Title, play.Difficulty),
+            RecentMap(play),
             Result(play),
             FormattableString.Invariant($"得分  {play.Score:N0}"),
-            $"300 / 100 / 50 / Miss  ·  {play.Great} / {play.Ok} / {play.Meh} / {play.Miss}",
+            FormattableString.Invariant($"300 / 100 / 50 / Miss\n{play.Great} / {play.Ok} / {play.Meh} / {play.Miss}"),
             FormattableString.Invariant($"{play.PlayedAtUtc.ToOffset(DisplayOffset):yyyy-MM-dd HH:mm:ss} (UTC+8)")) { BeatmapIds = [play.BeatmapId] };
+    }
+
+    private static string RecentMap(Play play)
+    {
+        var title = Map(play.BeatmapId, play.Artist, play.Title, play.Difficulty);
+        if (play.StarRating is null && play.Ar is null && play.Cs is null && play.Hp is null && play.Od is null)
+        {
+            return title;
+        }
+
+        static string Value(double? number, string format = "0.##") => number?.ToString(format, CultureInfo.InvariantCulture) ?? "—";
+
+        return $"{title}\n★ {Value(play.StarRating, "0.00")} AR {Value(play.Ar)} CS {Value(play.Cs)} HP {Value(play.Hp)} OD {Value(play.Od)}";
     }
 
     private static string Result(Play play)

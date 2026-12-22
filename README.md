@@ -23,6 +23,8 @@
 
 ## 原生卡片
 
+最近成绩和最近通关在谱面标题下显示原谱星级、AR、CS、HP 和 OD。星级保留两位小数。缺少单项参数时显示「—」，缺少整组数据时省略难度行。判定按 300、100、50、Miss 的顺序分两行显示名称和数量。
+
 群聊和私聊都优先发送[原生 Markdown](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/message/type/markdown.md)。QQ 明确拒绝时，改用 [Ark 列表模板 23](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/message/type/template/template_23.md)。仅当两种卡片均明确不可用时发送简洁文本。群聊和私聊分别记录权限拒绝，10 分钟后重新尝试。超时、限流和网络异常不重发。
 
 最近成绩、最近通关、最佳成绩和常玩谱面支持「查看谱面」，使用本服返回的难度 ID 打开 osu! 官网。列表中的按钮编号与成绩行一致。若 QQ 拒绝发送[跳转按钮](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/message/trans/msg-btn.md)，使用卡片内链接；如域名未获准，保留不含链接的卡片。机器人管理员可在 QQ 开放平台确认消息格式、按钮权限及 `osu.ppy.sh` 的链接配置。
