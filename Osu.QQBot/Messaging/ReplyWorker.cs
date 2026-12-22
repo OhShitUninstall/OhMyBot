@@ -18,8 +18,22 @@ internal sealed class ReplyWorker(CommandInbox inbox, CommandHandler handler, QQ
         public long MarkdownUntil;
         public long ArkUntil;
         public long ButtonsUntil;
-        public long LinksUntil;
         public int FirstReply;
+        private long settingsLinksUntil;
+        private long beatmapLinksUntil;
+
+        // QQ 分域名审核链接，官网链接被拒时仍应允许跳转到谱面。
+        public bool AllowsLinks(ReplyCard card, long now) =>
+            card.HasLinks && now >= (card.LinkToSettings ? Volatile.Read(ref settingsLinksUntil) : Volatile.Read(ref beatmapLinksUntil));
+
+        public void SuspendLinks(ReplyCard card, long until)
+        {
+            if (card.LinkToSettings) Volatile.Write(ref settingsLinksUntil, until);
+            else
+            {
+                Volatile.Write(ref beatmapLinksUntil, until);
+            }
+        }
     }
 
     private enum Rejection : long
@@ -72,7 +86,7 @@ internal sealed class ReplyWorker(CommandInbox inbox, CommandHandler handler, QQ
         var state = command.Group is null ? privateState : groupState;
         var now = Environment.TickCount64;
         var until = now + (long)PermissionRecheck.TotalMilliseconds;
-        var links = card.HasBeatmaps && now >= Volatile.Read(ref state.LinksUntil);
+        var links = state.AllowsLinks(card, now);
         if (now >= Volatile.Read(ref state.MarkdownUntil))
         {
             var buttons = links && now >= Volatile.Read(ref state.ButtonsUntil);
@@ -88,7 +102,7 @@ internal sealed class ReplyWorker(CommandInbox inbox, CommandHandler handler, QQ
 
             if (links && reason is Rejection.UrlDenied or Rejection.UrlRejected)
             {
-                Volatile.Write(ref state.LinksUntil, until);
+                state.SuspendLinks(card, until);
                 links = false;
                 reason = await TrySendAsync(command, NativeCard.Markdown(card, command.MessageId, false, false), state, token);
                 if (reason is null) return;
@@ -103,7 +117,7 @@ internal sealed class ReplyWorker(CommandInbox inbox, CommandHandler handler, QQ
             if (reason is null) return;
             if (links && reason is Rejection.UrlDenied or Rejection.UrlRejected)
             {
-                Volatile.Write(ref state.LinksUntil, until);
+                state.SuspendLinks(card, until);
                 reason = await TrySendAsync(command, NativeCard.Ark(card, command.MessageId, false), state, token);
                 if (reason is null) return;
             }

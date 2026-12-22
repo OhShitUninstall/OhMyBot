@@ -270,7 +270,7 @@ public sealed class CommandTests
 
     [TestMethod]
     [DataRow("/bp 1", 404, """{"code":"player_not_found"}""", "未找到")]
-    [DataRow("/me", 404, """{"code":"qq_not_bound"}""", "生成绑定命令")]
+    [DataRow("/me", 404, """{"code":"qq_not_bound"}""", "从官网个人设置页面获取绑定码。")]
     [DataRow("/pr", 200, """{"userId":42,"status":"registered","score":null}""", "暂无通关")]
     [DataRow("/info 42", 200, """{"user":{"id":42,"nickname":"Example"},"bestScores":{"items":[]}}""", "暂无成绩统计")]
     [DataRow("/most 42", 200, """{"total":0,"items":[]}""", "暂无常玩")]

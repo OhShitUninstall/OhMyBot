@@ -9,8 +9,8 @@ internal sealed class CommandHandler(GameClient game, ILogger<CommandHandler> lo
 {
     private const int BindingCodeLength = 32;
     private static readonly ReplyCard BindHint = new("绑定本服账号",
-        "从官网内测申请页或账号设置生成绑定命令。",
-        "私聊或群聊均可绑定。群成员能看到绑定码，建议私聊发送。请勿发送密码或登录凭证。");
+        "从官网个人设置页面获取绑定码。",
+        "私聊或群聊均可绑定。") { LinkToSettings = true };
     private static readonly ReplyCard QueryFailure = new("查询失败", "本服查询暂时不可用，请稍后再试。");
     private static readonly ReplyCard Help = new("osu! · 指令指南",
         "/me  我的资料",

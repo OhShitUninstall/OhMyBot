@@ -199,6 +199,40 @@ public sealed class MessagingTests
     }
 
     [TestMethod]
+    [DataRow(C2C, "/bind", 304037)]
+    [DataRow(Group, "/绑定", 304003)]
+    public async Task BindingHintLinksToSettingsAndKeepsBeatmapLinksAvailable(string kind, string text, int rejection)
+    {
+        using var transport = new ReplyTransport(rejection);
+        using var http = new HttpClient(transport);
+        using var qq = new QQBotClient(http, new QQBotClientOptions { AppId = AppId, AppSecret = FixtureSecret });
+        var handler = new CommandHandler(new GameClient(http, AppId, ""), NullLogger<CommandHandler>.Instance);
+        using var worker = new ReplyWorker(new CommandInbox(TimeProvider.System), handler, qq, NullLogger<ReplyWorker>.Instance);
+        var source = IncomingCommand.From(Message(kind, content: text))!;
+        var hint = await handler.ExecuteAsync(source, CancellationToken.None);
+        Assert.IsNotNull(hint);
+        await worker.SendCardAsync(source, hint, CancellationToken.None);
+        var request = transport.Requests[0].Body;
+        Assert.AreEqual("## 绑定本服账号\n\n从官网个人设置页面获取绑定码。\n\n私聊或群聊均可绑定。",
+            request.GetProperty("markdown").GetProperty("content").GetString());
+        var button = request.GetProperty("keyboard").GetProperty("content").GetProperty("rows").EnumerateArray().Single()
+            .GetProperty("buttons").EnumerateArray().Single();
+        Assert.AreEqual("前往获取", button.GetProperty("render_data").GetProperty("label").GetString());
+        Assert.AreEqual(0, button.GetProperty("action").GetProperty("type").GetInt32());
+        Assert.AreEqual("https://rhythmgame.pw/settings", button.GetProperty("action").GetProperty("data").GetString());
+        var fallback = transport.Requests[1].Body.GetProperty("markdown").GetProperty("content").GetString()!;
+        if (rejection == 304037) Assert.Contains("[前往获取](https://rhythmgame.pw/settings)", fallback);
+        else
+        {
+            Assert.DoesNotContain("https:", fallback);
+        }
+
+        var score = new ReplyCard("最近成绩", "Song") { BeatmapIds = [123] };
+        await worker.SendCardAsync(source with { MessageId = "second" }, score, CancellationToken.None);
+        Assert.Contains("https://osu.ppy.sh/beatmaps/123", transport.Requests[2].Body.ToString());
+    }
+
+    [TestMethod]
     public async Task DeniedKeyboardAndUrlKeepMarkdownAndDoNotAffectOtherScenes()
     {
         using var transport = new ReplyTransport(304037, 304003);

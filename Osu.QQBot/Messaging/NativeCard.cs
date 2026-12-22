@@ -18,6 +18,12 @@ internal static class NativeCard
 
     private static IEnumerable<(string Label, string Url)> Targets(ReplyCard card)
     {
+        if (card.LinkToSettings)
+        {
+            yield return ("前往获取", "https://rhythmgame.pw/settings");
+            yield break;
+        }
+
         for (var index = 0; index < card.BeatmapIds.Count; index++)
         {
             var id = card.BeatmapIds[index];
@@ -36,7 +42,7 @@ internal static class NativeCard
             Action = new()
             {
                 Type = JumpAction, Data = target.Url, Permission = new() { Type = Everyone },
-                UnsupportTips = "请更新 QQ 后打开谱面。"
+                UnsupportTips = "请更新 QQ 后打开链接。"
             }
         });
         return new QQBotKeyboard
