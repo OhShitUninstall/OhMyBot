@@ -13,67 +13,67 @@ internal static class PlayerText
     public static string WithName(string? nickname, string text) =>
         string.IsNullOrWhiteSpace(nickname) ? text : $"{Label(nickname)} · {text}";
 
-    public static string Profile(PlayerProfile profile)
+    public static ReplyCard Profile(PlayerProfile profile)
     {
         var player = profile.User;
         var country = string.IsNullOrWhiteSpace(player.CountryCode) ? "" : $" · {Label(player.CountryCode)}";
-        var name = $"{Label(player.Nickname)}{country}";
-        if (player.Statistics is not { } stats) return $"{name}\n暂无成绩统计。";
+        var name = $"{Label(player.Nickname)}{country} · 玩家资料";
+        if (player.Statistics is not { } stats) return new(name, "暂无成绩统计。");
         var accuracy = stats.Accuracy is { } value ? FormattableString.Invariant($"{value:F2}%") : "—";
         var time = TimeSpan.FromSeconds(stats.PlayTimeSeconds);
         var total = ulong.TryParse(stats.TotalScore, NumberStyles.None, CultureInfo.InvariantCulture, out var score)
             ? score.ToString("N0", CultureInfo.InvariantCulture) : "—";
-        return FormattableString.Invariant($"""
-            {name}
-            全球 {Rank(stats.GlobalRank)} · 地区 {Rank(stats.CountryRank)}
-            {stats.TotalPp:N2} pp · ACC {accuracy}
-            总分 {total}
-            游玩 {(long)time.TotalHours} 小时 {time.Minutes} 分钟
-            """);
+        return new(name,
+            FormattableString.Invariant($"{stats.TotalPp:N2} pp · ACC {accuracy}"),
+            $"全球 {Rank(stats.GlobalRank)} · 地区 {Rank(stats.CountryRank)}",
+            $"总分  {total}",
+            $"游玩  {(long)time.TotalHours} 小时 {time.Minutes} 分钟");
     }
 
-    public static string Best(PlayerProfile profile)
+    public static ReplyCard Best(PlayerProfile profile)
     {
-        var builder = new StringBuilder(WithName(profile.User.Nickname, "最佳成绩"));
-        if (profile.BestScores.Items.Length == 0) return builder.Append("\n暂无最佳成绩。").ToString();
-        var index = 0;
-        foreach (var play in profile.BestScores.Items.Take(MaxItems))
+        var title = WithName(profile.User.Nickname, "最佳成绩");
+        var items = profile.BestScores.Items;
+        if (items.Length == 0) return new(title, "暂无最佳成绩。");
+        var rows = new string[Math.Min(items.Length, MaxItems)];
+        for (var index = 0; index < rows.Length; index++)
         {
-            builder.Append($"\n{++index}. {Map(play.BeatmapId, play.Artist, play.Title, play.Difficulty)}\n{Result(play)}");
+            var play = items[index];
+            rows[index] = $"{index + 1}. {Map(play.BeatmapId, play.Artist, play.Title, play.Difficulty)}\n{Result(play)}";
         }
 
-        return builder.ToString();
+        return new(title, rows);
     }
 
-    public static string Most(MostPlayed page)
+    public static ReplyCard Most(MostPlayed page)
     {
-        if (page.Items.Length == 0) return WithName(page.Nickname, "暂无常玩谱面。");
-        var builder = new StringBuilder(WithName(page.Nickname, $"常玩谱面（共 {page.Total} 张）"));
-        var index = 0;
-        foreach (var map in page.Items.Take(MaxItems))
+        var title = WithName(page.Nickname, "常玩谱面");
+        if (page.Items.Length == 0) return new(title, "暂无常玩谱面。");
+        var rows = new string[Math.Min(page.Items.Length, MaxItems)];
+        for (var index = 0; index < rows.Length; index++)
         {
-            builder.Append($"\n{++index}. {Map(map.BeatmapId, map.Artist, map.Title, map.Difficulty)} · {map.PlayCount} 次");
+            var map = page.Items[index];
+            rows[index] = $"{index + 1}. {Map(map.BeatmapId, map.Artist, map.Title, map.Difficulty)} · {map.PlayCount} 次";
         }
 
-        return builder.ToString();
+        return new($"{title}（共 {page.Total} 张）", rows);
     }
 
-    public static string Recent(LinkedPlayer player, bool passedOnly)
+    public static ReplyCard Recent(LinkedPlayer player, bool passedOnly)
     {
-        var title = passedOnly ? "最近通关" : "最近成绩";
+        var title = WithName(player.Nickname, passedOnly ? "最近通关" : "最近成绩");
         if (player.Score is not { } play)
         {
-            return WithName(player.Nickname, passedOnly ? "暂无通关成绩。" : "暂无最近成绩。");
+            return new(title, passedOnly ? "暂无通关成绩。" : "暂无最近成绩。");
         }
+
         if (play.Passed is null || (passedOnly && play.Passed != true)) throw new InvalidDataException("Inconsistent recent score.");
-        return FormattableString.Invariant($"""
-            {WithName(player.Nickname, title)}
-            {Map(play.BeatmapId, play.Artist, play.Title, play.Difficulty)}
-            {Result(play)}
-            得分 {play.Score:N0}
-            300 / 100 / 50 / Miss · {play.Great} / {play.Ok} / {play.Meh} / {play.Miss}
-            {play.PlayedAtUtc.ToOffset(DisplayOffset):yyyy-MM-dd HH:mm:ss} (UTC+8)
-            """);
+        return new(title,
+            Map(play.BeatmapId, play.Artist, play.Title, play.Difficulty),
+            Result(play),
+            FormattableString.Invariant($"得分  {play.Score:N0}"),
+            $"300 / 100 / 50 / Miss  ·  {play.Great} / {play.Ok} / {play.Meh} / {play.Miss}",
+            FormattableString.Invariant($"{play.PlayedAtUtc.ToOffset(DisplayOffset):yyyy-MM-dd HH:mm:ss} (UTC+8)"));
     }
 
     private static string Result(Play play)

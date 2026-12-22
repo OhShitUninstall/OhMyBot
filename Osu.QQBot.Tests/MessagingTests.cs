@@ -64,7 +64,7 @@ public sealed class MessagingTests
         Assert.IsNotNull(command);
         using var http = new HttpClient();
         var handler = new CommandHandler(new GameClient(http, AppId, ""), NullLogger<CommandHandler>.Instance);
-        var reply = await handler.ExecuteAsync(command, CancellationToken.None);
+        var reply = (await handler.ExecuteAsync(command, CancellationToken.None))?.ToString();
         Assert.Contains("私聊", reply!);
         Assert.DoesNotContain("0123456789abcdef", reply!);
     }
@@ -142,12 +142,60 @@ public sealed class MessagingTests
         Assert.AreEqual(path, transport.Requests[0].Path);
         var body = transport.Requests[0].Body;
         Assert.AreEqual("source", body.GetProperty("msg_id").GetString());
-        Assert.AreEqual("Pong!", body.GetProperty("content").GetString());
+        Assert.IsFalse(body.TryGetProperty("content", out _));
+        Assert.AreEqual(3, body.GetProperty("msg_type").GetInt32());
+        var ark = body.GetProperty("ark");
+        Assert.AreEqual(23, ark.GetProperty("template_id").GetInt32());
+        var fields = ark.GetProperty("kv").EnumerateArray().ToDictionary(field => field.GetProperty("key").GetString()!);
+        Assert.AreEqual("Pong!", fields["#PROMPT#"].GetProperty("value").GetString());
+        var rows = fields["#LIST#"].GetProperty("obj");
+        Assert.AreEqual("Pong!", rows[0].GetProperty("obj_kv")[0].GetProperty("value").GetString());
+        Assert.Contains("机器人在线", rows[1].GetProperty("obj_kv")[0].GetProperty("value").GetString()!);
         Assert.AreEqual(1, body.GetProperty("msg_seq").GetInt32());
         Assert.AreEqual("second", transport.Requests[1].Body.GetProperty("msg_id").GetString());
     }
 
-    private sealed class ReplyTransport : HttpMessageHandler
+    [TestMethod]
+    [DataRow(304004)]
+    [DataRow(304011)]
+    [DataRow(304014)]
+    public async Task RejectedArkUsesNativeMarkdownOnlyForAffectedScene(int code)
+    {
+        using var transport = new ReplyTransport(code);
+        using var http = new HttpClient(transport);
+        using var qq = new QQBotClient(http, new QQBotClientOptions { AppId = AppId, AppSecret = FixtureSecret });
+        var handler = new CommandHandler(new GameClient(http, AppId, ""), NullLogger<CommandHandler>.Instance);
+        using var worker = new ReplyWorker(new CommandInbox(TimeProvider.System), handler, qq, NullLogger<ReplyWorker>.Instance);
+        var card = new ReplyCard("Player_[name] · 最近成绩", "Song [Hard]", "S · 99.00%");
+        var source = IncomingCommand.From(Message(Group))!;
+        await worker.SendCardAsync(source, card, CancellationToken.None);
+        await worker.SendCardAsync(source with { MessageId = "second" }, card, CancellationToken.None);
+        await worker.SendCardAsync(IncomingCommand.From(Message(C2C))!, card, CancellationToken.None);
+        CollectionAssert.AreEqual(new[] { 3, 2, 2, 3 }, transport.Requests.Select(r => r.Body.GetProperty("msg_type").GetInt32()).ToArray());
+        var response = transport.Requests[1].Body;
+        Assert.AreEqual("source", response.GetProperty("msg_id").GetString());
+        Assert.AreEqual(1, response.GetProperty("msg_seq").GetInt32());
+        Assert.IsFalse(response.TryGetProperty("content", out _));
+        Assert.IsFalse(response.TryGetProperty("ark", out _));
+        var content = response.GetProperty("markdown").GetProperty("content").GetString();
+        Assert.StartsWith(@"## Player\_\[name\]", content!);
+        Assert.Contains(@"Song \[Hard\]", content!);
+    }
+
+    [TestMethod]
+    public async Task RateLimitDoesNotCauseAnotherMessage()
+    {
+        using var transport = new ReplyTransport(22009);
+        using var http = new HttpClient(transport);
+        using var qq = new QQBotClient(http, new QQBotClientOptions { AppId = AppId, AppSecret = FixtureSecret });
+        var handler = new CommandHandler(new GameClient(http, AppId, ""), NullLogger<CommandHandler>.Instance);
+        using var worker = new ReplyWorker(new CommandInbox(TimeProvider.System), handler, qq, NullLogger<ReplyWorker>.Instance);
+        await Assert.ThrowsExactlyAsync<QQBotApiException>(() =>
+            worker.SendCardAsync(IncomingCommand.From(Message(Group))!, new ReplyCard("Example", "Test"), CancellationToken.None));
+        Assert.HasCount(1, transport.Requests);
+    }
+
+    private sealed class ReplyTransport(int? rejection = null) : HttpMessageHandler
     {
         public List<(string Path, JsonElement Body)> Requests { get; } = [];
         public TaskCompletionSource Second { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -165,6 +213,14 @@ public sealed class MessagingTests
 
             var body = await request.Content!.ReadAsStringAsync(token);
             Requests.Add((path, JsonSerializer.Deserialize<JsonElement>(body)));
+            if (Requests.Count == 1 && rejection is not null)
+            {
+                return new HttpResponseMessage(HttpStatusCode.BadRequest)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(new { code = rejection }))
+                };
+            }
+
             if (Requests.Count == 1) throw new HttpRequestException("Unknown delivery outcome");
             Second.TrySetResult();
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"id":"sent"}""") };

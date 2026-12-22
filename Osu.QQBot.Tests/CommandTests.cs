@@ -38,7 +38,7 @@ public sealed class CommandTests
     {
         using var http = new HttpClient(api, false) { BaseAddress = new Uri("https://example.invalid") };
         var handler = new CommandHandler(new GameClient(http, "123", Token), NullLogger<CommandHandler>.Instance);
-        return await handler.ExecuteAsync(new IncomingCommand("msg", "sender", group ? "group" : null, command), CancellationToken.None);
+        return (await handler.ExecuteAsync(new IncomingCommand("msg", "sender", group ? "group" : null, command), CancellationToken.None))?.ToString();
     }
 
     [TestMethod]

@@ -21,6 +21,12 @@
 
 官网使用 osu! OAuth 授权并提交内测申请后，点击「生成绑定命令」。已注册的玩家可以从账号设置进入。私聊发送整条命令，机器人会告知审核状态。回到申请页刷新，在网页上完成注册。不要发送密码、登录票据或注册凭证。绑定码过期或泄露时在官网重新生成。
 
+## 原生卡片
+
+群聊和私聊共用结构化标题、成绩和列表。优先发送 [QQ Ark 列表模板 23](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/message/type/template/template_23.md)。仅在 QQ 明确返回缺少 Ark 或模板权限、模板不存在时改用[原生 Markdown](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/message/type/markdown.md)。单聊与群聊分别记录可用格式，10 分钟后重新尝试 Ark。
+
+部署前请核对应用的被动回复权限。两种卡片均被拒时，机器人只记录错误码，不自动改发纯文本或主动消息。没有收到明确拒绝的超时或网络错误不会触发第二次发送。日志不包含聊天内容、玩家标识和绑定码。
+
 ## 启动
 
 使用 .NET 11 SDK。在进程环境中提供以下设置。敏感值从部署环境注入，禁止写入仓库、命令行或日志。

@@ -8,22 +8,19 @@ namespace Osu.QQBot.Commands;
 internal sealed class CommandHandler(GameClient game, ILogger<CommandHandler> logger)
 {
     private const int BindingCodeLength = 32;
-    private const string BindHint = "在官网提交内测申请，或打开账号设置，生成绑定命令后私聊发给我。请勿发送密码或登录凭证。";
-    private const string QueryFailure = "本服查询暂时不可用，请稍后再试。";
-    private const string Help = """
-        本服 osu! 查询
-        /me 我的资料
-        /r 最近成绩（含 Fail）
-        /pr 最近通关
-        /info [玩家编号] 玩家资料
-        /bp [玩家编号] 最佳成绩
-        /most [玩家编号] 常玩谱面
-        省略编号时查询自己的绑定账号。
-        /bind 仅限私聊，从官网获取绑定命令
-        /ping 检查机器人连接
-        """;
+    private static readonly ReplyCard BindHint = new("绑定本服账号",
+        "从官网内测申请页或账号设置生成绑定命令。",
+        "将完整命令私聊发给我。请勿发送密码或登录凭证。");
+    private static readonly ReplyCard QueryFailure = new("查询失败", "本服查询暂时不可用，请稍后再试。");
+    private static readonly ReplyCard Help = new("osu! · 指令指南",
+        "/me  我的资料",
+        "/r  最近成绩（含 Fail）  ·  /pr  最近通关",
+        "/info  玩家资料  ·  /bp  最佳成绩  ·  /most  常玩谱面",
+        "以上三项可加本服玩家编号，省略时查询本人。",
+        "/bind  仅限私聊，从官网获取绑定命令",
+        "/ping  检查机器人连接");
 
-    public async Task<string?> ExecuteAsync(IncomingCommand command, CancellationToken token)
+    public async Task<ReplyCard?> ExecuteAsync(IncomingCommand command, CancellationToken token)
     {
         var parts = command.Text[1..].Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (parts.Length == 0) return null;
@@ -38,21 +35,24 @@ internal sealed class CommandHandler(GameClient game, ILogger<CommandHandler> lo
         {
             switch (name)
             {
-                case "ping": return "Pong!";
+                case "ping": return new("Pong!", "机器人在线  ·  /help 查看指令");
                 case "help": return Help;
                 case "bind":
-                    if (command.Group is not null) return "请私聊我绑定账号。如果已把绑定码发到群里，请回官网重新生成。";
+                    if (command.Group is not null)
+                    {
+                        return new("仅限私聊绑定", "请私聊我绑定账号。如果已把绑定码发到群里，请回官网重新生成。");
+                    }
                     if (argument is not { Length: BindingCodeLength } || !argument.All(char.IsAsciiHexDigitLower))
                     {
                         return BindHint;
                     }
 
                     var bound = await game.BindAsync(command.Sender, argument, token);
-                    return PlayerText.WithName(bound.Nickname, $"绑定成功\n{Status(bound.Status)}");
+                    return new(PlayerText.WithName(bound.Nickname, "绑定成功"), Status(bound.Status));
                 case "me":
                 case "r":
                 case "pr":
-                    if (argument is not null) return $"/{name} 仅查询本人的绑定账号，无需提供编号。";
+                    if (argument is not null) return new("仅限本人查询", $"直接发送 /{name}，无需提供编号。");
                     if (name == "me")
                     {
                         var player = await game.MeAsync(command.Sender, token);
@@ -75,7 +75,7 @@ internal sealed class CommandHandler(GameClient game, ILogger<CommandHandler> lo
                     }
                     else if (!int.TryParse(argument, NumberStyles.None, CultureInfo.InvariantCulture, out userId) || userId <= 0)
                     {
-                        return $"请使用 /{name} <本服玩家编号>，编号只包含数字。";
+                        return new("查询格式", $"请使用 /{name} <本服玩家编号>，编号只包含数字。");
                     }
 
                     if (name == "most") return PlayerText.Most(await game.MostAsync(userId, token));
@@ -89,13 +89,13 @@ internal sealed class CommandHandler(GameClient game, ILogger<CommandHandler> lo
         {
             return error.Code switch
             {
-                "invalid_qq_code" => "绑定码无效或已过期，请回官网重新生成。",
+                "invalid_qq_code" => new("绑定码已失效", "绑定码无效或已过期，请回官网重新生成。"),
                 "qq_not_bound" => BindHint,
-                "qq_already_bound" => "该 QQ 或本服账号已有绑定，请使用 /me 核对。",
-                "not_allowed" => "当前账号无法执行此操作。",
-                "player_not_found" => "未找到可查看的本服玩家，请核对玩家编号。",
-                "rate_limited" => "请求过于频繁，请稍后再试。",
-                "qq_not_configured" or "unauthorized" => "机器人暂时无法访问绑定服务，请联系管理员。",
+                "qq_already_bound" => new("账号已有绑定", "该 QQ 或本服账号已有绑定，请使用 /me 核对。"),
+                "not_allowed" => new("操作受限", "当前账号无法执行此操作。"),
+                "player_not_found" => new("无法查看资料", "未找到可查看的本服玩家，请核对玩家编号。"),
+                "rate_limited" => new("请求频繁", "请求过于频繁，请稍后再试。"),
+                "qq_not_configured" or "unauthorized" => new("绑定服务不可用", "机器人暂时无法访问绑定服务，请联系管理员。"),
                 _ => QueryFailure
             };
         }
@@ -106,11 +106,11 @@ internal sealed class CommandHandler(GameClient game, ILogger<CommandHandler> lo
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException or InvalidDataException)
         {
             logger.LogWarning("Game API request failed ({ErrorType}).", error.GetType().Name);
-            return name == "bind" ? "暂时无法确认绑定结果，请先用 /me 核对。" : QueryFailure;
+            return name == "bind" ? new("绑定结果未知", "请先用 /me 核对账号状态。") : QueryFailure;
         }
     }
 
-    private static string Status(LinkedPlayer player) => PlayerText.WithName(player.Nickname, Status(player.Status));
+    private static ReplyCard Status(LinkedPlayer player) => new(PlayerText.WithName(player.Nickname, "账号状态"), Status(player.Status));
 
     private static string Status(string status) => status switch
     {
