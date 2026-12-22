@@ -16,7 +16,8 @@ public sealed class MessagingTests
     private const string AppId = "123";
     private const string FixtureSecret = "local-test-fixture";
     private const string C2C = "C2C_MESSAGE_CREATE";
-    private const string Group = "GROUP_AT_MESSAGE_CREATE";
+    private const string GroupMention = "GROUP_AT_MESSAGE_CREATE";
+    private const string Group = "GROUP_MESSAGE_CREATE";
 
     private static QQBotEvent Message(string type, string id = "source", string content = "/ping") =>
         QQBotEvent.Parse(JsonSerializer.Serialize(new
@@ -30,12 +31,42 @@ public sealed class MessagingTests
     [TestMethod]
     public void SkipsUnsupportedMessagesAndMalformedEvents()
     {
-        Assert.IsNull(IncomingCommand.From(Message("GROUP_MESSAGE_CREATE")));
+        Assert.IsNull(IncomingCommand.From(Message("MESSAGE_CREATE")));
+        Assert.IsNull(IncomingCommand.From(Message(Group, content: "hello /ping")));
+        Assert.IsNull(IncomingCommand.From(QQBotEvent.Parse("""{"op":0,"t":"GROUP_MESSAGE_CREATE","d":{"id":"m","author":{"member_openid":"a"},"content":"/me"}}""")));
+        Assert.IsNull(IncomingCommand.From(QQBotEvent.Parse("""{"op":0,"t":"GROUP_MESSAGE_CREATE","d":{"id":"m","group_openid":"g","author":{"user_openid":"a"},"content":"/me"}}""")));
         Assert.IsNull(IncomingCommand.From(Message(C2C, content: "hello")));
         Assert.IsNull(IncomingCommand.From(QQBotEvent.Parse("""{"op":0,"t":"C2C_MESSAGE_CREATE","d":{"author":true}}""")));
         Assert.IsNull(IncomingCommand.From(QQBotEvent.Parse("""{"op":0,"t":"C2C_MESSAGE_CREATE","d":{"id":"m","author":{"id":"1"},"content":"/me"}}""")));
         Assert.IsNull(IncomingCommand.From(QQBotEvent.Parse("""{"op":0,"t":"C2C_MESSAGE_CREATE","d":{"id":"m","author":{"bot":true,"user_openid":"a"},"content":"/me"}}""")));
         Assert.AreEqual("member", IncomingCommand.From(Message(Group))?.Sender);
+    }
+
+    [TestMethod]
+    [DataRow(Group, GroupMention)]
+    [DataRow(GroupMention, Group)]
+    public void DuplicateGroupEventsShareOneReplyContext(string first, string second)
+    {
+        var inbox = new CommandInbox(TimeProvider.System);
+        Assert.IsTrue(inbox.Accept(Message(first, content: "  /r  ")));
+        Assert.IsTrue(inbox.Readers.Any(r => r.TryPeek(out _)));
+        Assert.IsTrue(inbox.Accept(Message(second, content: "/r")));
+        var reader = inbox.Readers.Single(r => r.TryPeek(out _));
+        Assert.IsTrue(reader.TryRead(out var command));
+        Assert.AreEqual(new IncomingCommand("source", "member", "room", "/r"), command);
+        Assert.IsFalse(inbox.Readers.Any(r => r.TryPeek(out _)));
+    }
+
+    [TestMethod]
+    public async Task UnmentionedGroupCommandsCannotBindAnAccount()
+    {
+        var command = IncomingCommand.From(Message(Group, content: "/bind 0123456789abcdef0123456789abcdef"));
+        Assert.IsNotNull(command);
+        using var http = new HttpClient();
+        var handler = new CommandHandler(new GameClient(http, AppId, ""), NullLogger<CommandHandler>.Instance);
+        var reply = await handler.ExecuteAsync(command, CancellationToken.None);
+        Assert.Contains("私聊", reply!);
+        Assert.DoesNotContain("0123456789abcdef", reply!);
     }
 
     [TestMethod]
@@ -56,11 +87,13 @@ public sealed class MessagingTests
     }
 
     [TestMethod]
-    public async Task WebhookAuthenticatesRawBodyBeforeEnqueuing()
+    [DataRow(C2C)]
+    [DataRow(Group)]
+    public async Task WebhookAuthenticatesRawBodyBeforeEnqueuing(string type)
     {
         var inbox = new CommandInbox(TimeProvider.System);
         var receiver = new QQBotWebhookProcessor(AppId, FixtureSecret);
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(Message(C2C), QQBotJson.Options);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(Message(type), QQBotJson.Options);
         var time = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
         var signature = new QQBotSignature(FixtureSecret).Sign(time, bytes);
         async Task<int?> PostAsync(byte[] body, bool signed)
@@ -89,6 +122,7 @@ public sealed class MessagingTests
 
     [TestMethod]
     [DataRow(C2C, "/v2/users/sender/messages")]
+    [DataRow(GroupMention, "/v2/groups/room/messages")]
     [DataRow(Group, "/v2/groups/room/messages")]
     public async Task PassiveRepliesUseOriginalMessageAndDoNotRetryAmbiguousFailures(string kind, string path)
     {

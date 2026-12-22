@@ -7,8 +7,8 @@ internal sealed record IncomingCommand(string MessageId, string Sender, string? 
 {
     public static IncomingCommand? From(QQBotEvent envelope)
     {
-        const string groupMention = "GROUP_AT_MESSAGE_CREATE";
-        if (envelope.Op != 0 || envelope.Type is not ("C2C_MESSAGE_CREATE" or groupMention))
+        var group = envelope.Type is "GROUP_AT_MESSAGE_CREATE" or "GROUP_MESSAGE_CREATE";
+        if (envelope.Op != 0 || (!group && envelope.Type != "C2C_MESSAGE_CREATE"))
         {
             return null;
         }
@@ -28,7 +28,6 @@ internal sealed record IncomingCommand(string MessageId, string Sender, string? 
             return null;
         }
 
-        var group = envelope.Type == groupMention;
         var sender = group ? author.MemberOpenId : author.UserOpenId;
         var text = message.Content?.Trim();
         if (string.IsNullOrWhiteSpace(sender) || (group && string.IsNullOrWhiteSpace(message.GroupOpenId)) ||
