@@ -23,9 +23,11 @@
 
 ## 原生卡片
 
-群聊和私聊共用结构化标题、成绩和列表。优先发送 [QQ Ark 列表模板 23](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/message/type/template/template_23.md)。仅在 QQ 明确返回缺少 Ark 或模板权限、模板不存在时改用[原生 Markdown](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/message/type/markdown.md)。单聊与群聊分别记录可用格式，10 分钟后重新尝试 Ark。
+群聊和私聊都优先发送[原生 Markdown](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/message/type/markdown.md)。QQ 明确拒绝时，改用 [Ark 列表模板 23](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/message/type/template/template_23.md)。仅当两种卡片均明确不可用时发送简洁文本。群聊和私聊分别记录权限拒绝，10 分钟后重新尝试。超时、限流和网络异常不重发。
 
-部署前请核对应用的被动回复权限。两种卡片均被拒时，机器人只记录错误码，不自动改发纯文本或主动消息。没有收到明确拒绝的超时或网络错误不会触发第二次发送。日志不包含聊天内容、玩家标识和绑定码。
+最近成绩、最近通关、最佳成绩和常玩谱面支持「查看谱面」，使用本服返回的难度 ID 打开 osu! 官网。列表中的按钮编号与成绩行一致。若 QQ 拒绝发送[跳转按钮](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/message/trans/msg-btn.md)，使用卡片内链接；如域名未获准，保留不含链接的卡片。机器人管理员可在 QQ 开放平台确认消息格式、按钮权限及 `osu.ppy.sh` 的链接配置。
+
+每次指令只执行业务逻辑一次，切换格式沿用原消息被动回复。日志记录场景、回复格式与错误码，不记录聊天内容、用户或群标识和绑定码。
 
 ## 启动
 

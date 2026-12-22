@@ -36,13 +36,15 @@ internal static class PlayerText
         var items = profile.BestScores.Items;
         if (items.Length == 0) return new(title, "暂无最佳成绩。");
         var rows = new string[Math.Min(items.Length, MaxItems)];
+        var beatmaps = new int[rows.Length];
         for (var index = 0; index < rows.Length; index++)
         {
             var play = items[index];
+            beatmaps[index] = play.BeatmapId;
             rows[index] = $"{index + 1}. {Map(play.BeatmapId, play.Artist, play.Title, play.Difficulty)}\n{Result(play)}";
         }
 
-        return new(title, rows);
+        return new(title, rows) { BeatmapIds = beatmaps };
     }
 
     public static ReplyCard Most(MostPlayed page)
@@ -50,13 +52,15 @@ internal static class PlayerText
         var title = WithName(page.Nickname, "常玩谱面");
         if (page.Items.Length == 0) return new(title, "暂无常玩谱面。");
         var rows = new string[Math.Min(page.Items.Length, MaxItems)];
+        var beatmaps = new int[rows.Length];
         for (var index = 0; index < rows.Length; index++)
         {
             var map = page.Items[index];
+            beatmaps[index] = map.BeatmapId;
             rows[index] = $"{index + 1}. {Map(map.BeatmapId, map.Artist, map.Title, map.Difficulty)} · {map.PlayCount} 次";
         }
 
-        return new($"{title}（共 {page.Total} 张）", rows);
+        return new($"{title}（共 {page.Total} 张）", rows) { BeatmapIds = beatmaps };
     }
 
     public static ReplyCard Recent(LinkedPlayer player, bool passedOnly)
@@ -73,7 +77,7 @@ internal static class PlayerText
             Result(play),
             FormattableString.Invariant($"得分  {play.Score:N0}"),
             $"300 / 100 / 50 / Miss  ·  {play.Great} / {play.Ok} / {play.Meh} / {play.Miss}",
-            FormattableString.Invariant($"{play.PlayedAtUtc.ToOffset(DisplayOffset):yyyy-MM-dd HH:mm:ss} (UTC+8)"));
+            FormattableString.Invariant($"{play.PlayedAtUtc.ToOffset(DisplayOffset):yyyy-MM-dd HH:mm:ss} (UTC+8)")) { BeatmapIds = [play.BeatmapId] };
     }
 
     private static string Result(Play play)

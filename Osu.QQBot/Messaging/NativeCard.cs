@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using OhMyBot.QQBot;
@@ -11,19 +12,58 @@ internal static class NativeCard
     private const int MarkdownType = 2;
     private const int ListTemplate = 23;
     private const int ReplySequence = 1;
+    private const int JumpAction = 0;
+    private const int Everyone = 2;
+    private const int ButtonsPerRow = 2;
 
-    public static QQBotMessageRequest Ark(ReplyCard card, string messageId)
+    private static IEnumerable<(string Label, string Url)> Targets(ReplyCard card)
     {
-        // 模板 23 的消息预览与实际列表分开。只提供 desc，不把玩家或谱面文本作为链接。
-        var list = new[] { card.Title }.Concat(card.Rows).Select(line => new
+        for (var index = 0; index < card.BeatmapIds.Count; index++)
         {
-            obj_kv = new[] { new { key = "desc", value = line } }
+            var id = card.BeatmapIds[index];
+            if (id <= 0) continue;
+            var label = card.BeatmapIds.Count == 1 ? "查看谱面" : $"查看谱面 {index + 1}";
+            yield return (label, FormattableString.Invariant($"https://osu.ppy.sh/beatmaps/{id}"));
+        }
+    }
+
+    private static QQBotKeyboard Keyboard(ReplyCard card)
+    {
+        var buttons = Targets(card).Select((target, index) => new QQBotButton
+        {
+            Id = (index + 1).ToString(CultureInfo.InvariantCulture),
+            RenderData = new() { Label = target.Label, VisitedLabel = target.Label, Style = 1 },
+            Action = new()
+            {
+                Type = JumpAction, Data = target.Url, Permission = new() { Type = Everyone },
+                UnsupportTips = "请更新 QQ 后打开谱面。"
+            }
         });
+        return new QQBotKeyboard
+        {
+            Content = new() { Rows = buttons.Chunk(ButtonsPerRow).Select(row => new QQBotKeyboardRow { Buttons = row }).ToArray() }
+        };
+    }
+
+    public static QQBotMessageRequest Ark(ReplyCard card, string messageId, bool links)
+    {
+        var list = new List<object>();
+        foreach (var row in new[] { card.Title }.Concat(card.Rows))
+        {
+            list.Add(new { obj_kv = new[] { new { key = "desc", value = row } } });
+        }
+
+        if (links)
+        {
+            foreach (var target in Targets(card))
+            {
+                list.Add(new { obj_kv = new[] { new { key = "desc", value = target.Label }, new { key = "link", value = target.Url } } });
+            }
+        }
+
         return new QQBotMessageRequest
         {
-            MessageId = messageId,
-            MessageSequence = ReplySequence,
-            MessageType = ArkType,
+            MessageId = messageId, MessageSequence = ReplySequence, MessageType = ArkType,
             Ark = JsonSerializer.SerializeToElement(new
             {
                 template_id = ListTemplate,
@@ -37,7 +77,7 @@ internal static class NativeCard
         };
     }
 
-    public static QQBotMessageRequest Markdown(ReplyCard card, string messageId)
+    public static QQBotMessageRequest Markdown(ReplyCard card, string messageId, bool buttons, bool links)
     {
         var text = new StringBuilder("## ");
         AppendLiteral(text, card.Title);
@@ -47,26 +87,40 @@ internal static class NativeCard
             AppendLiteral(text, row);
         }
 
+        if (!buttons && links)
+        {
+            foreach (var target in Targets(card))
+            {
+                text.Append("\n[").Append(target.Label).Append("](").Append(target.Url).Append(')');
+            }
+        }
+
         return new QQBotMessageRequest
         {
-            MessageId = messageId,
-            MessageSequence = ReplySequence,
-            MessageType = MarkdownType,
-            Markdown = new QQBotMarkdown { Content = text.ToString() }
+            MessageId = messageId, MessageSequence = ReplySequence, MessageType = MarkdownType,
+            Markdown = new QQBotMarkdown { Content = text.ToString() },
+            Keyboard = buttons ? Keyboard(card) : null
         };
     }
 
+    public static QQBotMessageRequest Text(ReplyCard card, string messageId) =>
+        new() { MessageId = messageId, MessageSequence = ReplySequence, Content = card.ToString() };
+
     private static void AppendLiteral(StringBuilder builder, string text)
     {
-        foreach (var c in text)
+        for (var index = 0; index < text.Length; index++)
         {
+            var c = text[index];
             if (c == '\n')
             {
                 builder.Append("  \n");
                 continue;
             }
 
-            if (c is '\\' or '*' or '_' or '`' or '[' or ']' or '<' or '>' or '#' or '~' or '|' or '!')
+            // QQ 会原样显示方括号前的反斜杠，仅转义可能组成链接的左圆括号。
+            if (c is '\\' or '*' or '_' or '`' or '<' or '>' or '~' or '&' ||
+                (c == '(' && index > 0 && text[index - 1] == ']') ||
+                (c is '#' or '+' or '-' && (index == 0 || text[index - 1] == '\n')))
             {
                 builder.Append('\\');
             }
